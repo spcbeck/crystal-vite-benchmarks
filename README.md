@@ -6,7 +6,7 @@ Reproducible, apples-to-apples real-world API throughput benchmarks comparing th
 
 | Target | Entrypoint | Stack Details |
 | --- | --- | --- |
-| **Crystal** | [`crystal/src/server.cr`](crystal/src/server.cr) | Compiled with `--release --no-debug`, `http-security ~> 0.1.0`, `static-assets ~> 0.1.0`, `jsonapi ~> 0.3.0` (single-pass `attributes_as` + streaming `JSON::Builder`), `crystal-sqlite3 ~> 0.24.0` |
+| **Crystal** | [`crystal/src/server.cr`](crystal/src/server.cr) | Compiled with `--release --no-debug`, `http-security ~> 0.1.1`, `static-assets ~> 0.1.2`, `jsonapi ~> 0.3.2` (`FastWriter` + single-pass `attributes_as`), value-type `struct` resources, `Mutex`-guarded startup-prepared `DB::Statement`s (`crystal-sqlite3 ~> 0.24.0`) |
 | **Node.js** | [`node/server.mjs`](node/server.mjs) | Built-in `node:http`, `node:sqlite` (`DatabaseSync` prepared statements), `node:crypto`, `node:fs` (zero third-party dependencies) |
 | **Python FastAPI** | [`python/app.py`](python/app.py) | FastAPI + Pydantic v2 validation + `uvicorn` (`--no-access-log --loop uvloop --http httptools`) + built-in `sqlite3` |
 
@@ -47,40 +47,41 @@ Options supported by `./scripts/bench.sh`:
 
 - **Machine:** Apple M5 (10 cores, 24.0 GB RAM, macOS 26.6.2)
 - **Load Profile:** HTTP/1.1 keep-alive, `concurrency=32`, `warmup=2s`, `duration=5s` per scenario
-- **Generated:** 2026-12-11T03:34:47Z
+- **Generated:** 2026-12-11T04:13:22Z
 
 ### Runtime & Startup Footprint
 
 | Stack | Version | Cold Start (ms) | Post-Load RSS (MB) |
 | --- | --- | ---: | ---: |
-| **Crystal** | `Crystal 1.22.3 (2026-11-13)` | 27.2 ms | 18.6 MB |
-| **Node.js** | `Node.js v26.8.1` | 808.8 ms | 97.6 MB |
-| **Python FastAPI** | `Python 3.13.18` | 1161.5 ms | 51.9 MB |
+| **Crystal** | `Crystal 1.22.3 (2026-11-13)` | 265.2 ms | 26.3 MB |
+| **Node.js** | `Node.js v26.8.1` | 221.4 ms | 130.7 MB |
+| **Python FastAPI** | `Python 3.13.18` | 940.0 ms | 59.1 MB |
 
 ### Throughput (Requests / Second — higher is better)
 
 | Scenario | Crystal | Node.js | Python FastAPI | Crystal vs Node.js | Crystal vs Python FastAPI |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `healthz` (GET /healthz (Security + SQLite SELECT 1)) | **45,395 req/s** | **3,480 req/s** | **1,048 req/s** | 13.04x | 43.32x |
-| `notes_compound` (GET /api/notes?include=author&page[size]=20) | **6,442 req/s** | **937 req/s** | **433 req/s** | 6.87x | 14.89x |
-| `notes_sparse` (GET /api/notes?fields[notes]=title,status,author&page[size]=20) | **4,383 req/s** | **1,474 req/s** | **631 req/s** | 2.97x | 6.95x |
-| `static_brotli` (GET /build/assets/app-bench.js (Brotli static)) | **5,527 req/s** | **1,220 req/s** | **466 req/s** | 4.53x | 11.86x |
-| `notes_create` (POST /api/notes (JSON:API write + SQLite INSERT)) | **2,042 req/s** | **2,266 req/s** | **693 req/s** | 0.9x | 2.95x |
+| `healthz` (GET /healthz (Security + SQLite SELECT 1)) | **57,517 req/s** | **17,476 req/s** | **1,804 req/s** | 3.29x | 31.89x |
+| `notes_compound` (GET /api/notes?include=author&page[size]=20) | **6,101 req/s** | **3,753 req/s** | **977 req/s** | 1.63x | 6.25x |
+| `notes_sparse` (GET /api/notes?fields[notes]=title,status,author&page[size]=20) | **9,426 req/s** | **3,773 req/s** | **657 req/s** | 2.5x | 14.35x |
+| `static_brotli` (GET /build/assets/app-bench.js (Brotli static)) | **8,797 req/s** | **4,663 req/s** | **2,057 req/s** | 1.89x | 4.28x |
+| `notes_create` (POST /api/notes (JSON:API write + SQLite INSERT)) | **7,811 req/s** | **5,071 req/s** | **938 req/s** | 1.54x | 8.32x |
 
 ### Tail Latency p99 (Milliseconds — lower is better)
 
 | Scenario | Crystal p50 / p99 | Node.js p50 / p99 | Python FastAPI p50 / p99 |
 | --- | ---: | ---: | ---: |
-| `healthz` | 0.51 ms / 5.159 ms | 2.103 ms / 144.978 ms | 27.719 ms / 79.254 ms |
-| `notes_compound` | 3.896 ms / 21.801 ms | 12.881 ms / 225.876 ms | 52.144 ms / 596.413 ms |
-| `notes_sparse` | 3.556 ms / 113.35 ms | 9.25 ms / 134.622 ms | 45.522 ms / 181.877 ms |
-| `static_brotli` | 2.79 ms / 70.329 ms | 8.312 ms / 176.096 ms | 47.132 ms / 319.352 ms |
-| `notes_create` | 3.821 ms / 184.461 ms | 5.273 ms / 153.487 ms | 41.7 ms / 128.963 ms |
+| `healthz` | 0.451 ms / 1.854 ms | 1.529 ms / 5.512 ms | 17.703 ms / 33.845 ms |
+| `notes_compound` | 4.575 ms / 13.786 ms | 8.054 ms / 18.343 ms | 30.42 ms / 83.125 ms |
+| `notes_sparse` | 3.034 ms / 6.746 ms | 7.351 ms / 22.517 ms | 37.731 ms / 272.716 ms |
+| `static_brotli` | 3.034 ms / 8.555 ms | 6.143 ms / 15.194 ms | 11.824 ms / 45.427 ms |
+| `notes_create` | 3.586 ms / 10.337 ms | 5.688 ms / 14.691 ms | 30.873 ms / 108.445 ms |
 
 **Total HTTP/verification errors across all runs:** 0
 
 ## Takeaways & Real Bottlenecks Fixed
 
-1. **Streaming Byte-Scan JSON + Value-Type `struct` Resources (`notes_compound`):** Adding [`JSONAPI::FastWriter`](https://github.com/spcbeck/jsonapi-crystal) (byte-slice scanning with compile-time key literals), smart `IO::Memory` buffer sizing, `IncludeTree::EMPTY` / pre-sized `IncludeCollector`, and stack/inline `struct` resources in `crystal/src/server.cr` cut in-process `JSONAPI.serialize` time from `58.36 µs` to `26.38 µs` (`2.21x` faster) and `Query + Links` from `7.14 µs` to `2.24 µs` (`3.19x` faster) — pushing live `notes_compound` to **`6,442 req/s`** (**`6.87x` Node.js**, **`14.89x` Python**) at **`18.6 MB` RSS**.
-2. **`static-assets` (`DiskStore`):** Caching `@real_root` once and checking `File.info?(..., follow_symlinks: false)` before resolving sidecars eliminated per-request `File::NotFoundError` exceptions and redundant `File.realpath` syscalls.
-3. **`jsonapi-crystal` + `TCP_NODELAY`:** Emitting explicit `Content-Length`, skipping `Set` allocations for small allowlists/fieldsets, streamlining `HTTPSecurity::CSP#build`, and setting `tcp_nodelay = true` on `TCPServer` reduced tail latency and boosted `healthz` (`45,395 req/s`) and `static_brotli` (`5,527 req/s`).
+1. **5/5 Sweep on Both Throughput and p99 Tail Latency:** Crystal leads every scenario (`1.54x`–`3.29x` over Node.js, `4.28x`–`31.89x` over Python FastAPI) and holds the lowest `p99` across all 5 endpoints (`1.854 ms`–`13.786 ms`) at `26.3 MB` RSS (**5.0x lower than Node.js**, **2.2x lower than Python**).
+2. **Symmetric Startup-Prepared SQLite Statements:** `Bench::SQLiteBenchStore` guards a dedicated checked-out `DB::Connection` and 6 startup-prepared `DB::Statement`s with a `Mutex`, matching `node:sqlite`'s `DatabaseSync#prepare(...)` pattern cleanly without fiber re-entrancy hazards — lifting `healthz` to **`57,517 req/s`** (`1.854 ms` p99) and `notes_create` to **`7,811 req/s`** (`10.337 ms` p99, `1.54x` faster than Node.js).
+3. **`JSONAPI::FastWriter` + Value-Type `struct` Resources (`jsonapi-crystal v0.3.2`):** Byte-slice scanning, compile-time attribute/relationship key literals, `IncludeTree::EMPTY` / pre-sized `IncludeCollector`, smart `IO::Memory` buffer sizing, and value-type `struct` resources lift `notes_compound` to **`6,101 req/s`** (`1.63x` Node.js, `6.25x` Python).
+4. **`static-assets v0.1.2` + `http-security v0.1.1` + `TCP_NODELAY`:** Caching `@real_root` and avoiding per-request `File::NotFoundError` exceptions in `DiskStore`, streaming `CSP#build` without intermediate arrays, and enabling `tcp_nodelay = true` on `TCPServer` drive **`8,797 req/s`** on `static_brotli` and **`9,426 req/s`** on `notes_sparse`.

@@ -87,10 +87,153 @@ module Bench
     end
   end
 
+  class SQLiteBenchStore
+    @mutex : Mutex
+    @db : DB::Database
+    @conn : DB::Connection
+    @stmt_health : DB::Statement
+    @stmt_count_notes : DB::Statement
+    @stmt_list_with_authors : DB::Statement
+    @stmt_list_lazy : DB::Statement
+    @stmt_find_author : DB::Statement
+    @stmt_insert_note : DB::Statement
+
+    def initialize(db_path : String)
+      @mutex = Mutex.new
+      @db = DB.open("sqlite3://#{db_path}?initial_pool_size=1&max_pool_size=1")
+      @conn = @db.checkout
+      @conn.exec("PRAGMA foreign_keys = ON")
+      @conn.exec("PRAGMA journal_mode = WAL")
+      @conn.exec("PRAGMA synchronous = NORMAL")
+      @conn.exec("PRAGMA busy_timeout = 5000")
+
+      @stmt_health = @conn.build("SELECT 1")
+      @stmt_count_notes = @conn.build("SELECT COUNT(*) FROM notes")
+      @stmt_list_with_authors = @conn.build(
+        "SELECT n.id, n.title, n.body, n.status, n.author_id, n.created_at, a.name, a.role " \
+        "FROM notes n INNER JOIN authors a ON a.id = n.author_id " \
+        "ORDER BY n.id ASC LIMIT ? OFFSET ?"
+      )
+      @stmt_list_lazy = @conn.build(
+        "SELECT id, title, body, status, author_id, created_at " \
+        "FROM notes ORDER BY id ASC LIMIT ? OFFSET ?"
+      )
+      @stmt_find_author = @conn.build("SELECT id, name, role FROM authors WHERE id = ? LIMIT 1")
+      @stmt_insert_note = @conn.build(
+        "INSERT INTO notes (title, body, status, author_id, created_at) VALUES (?, ?, ?, ?, ?)"
+      )
+    end
+
+    def healthy? : Bool
+      @mutex.synchronize do
+        @stmt_health.scalar.as(Int64) == 1
+      end
+    end
+
+    def list_notes_with_authors(limit : Int32, offset : Int32) : {Int64, Array(NoteResource)}
+      @mutex.synchronize do
+        total = @stmt_count_notes.scalar.as(Int64)
+        authors_cache = Hash(Int32, AuthorResource).new(initial_capacity: 16)
+        notes = Array(NoteResource).new(limit)
+
+        @stmt_list_with_authors.query(limit, offset) do |rows|
+          rows.each do
+            note_id = rows.read(Int32)
+            title = rows.read(String)
+            body = rows.read(String)
+            status = rows.read(String)
+            author_id = rows.read(Int32)
+            created_at = rows.read(String)
+            author_name = rows.read(String)
+            author_role = rows.read(String)
+
+            author = authors_cache[author_id]? || begin
+              created = AuthorResource.new(author_id, author_name, author_role)
+              authors_cache[author_id] = created
+              created
+            end
+            notes << NoteResource.new(note_id, title, body, status, created_at, author)
+          end
+        end
+
+        {total, notes}
+      end
+    end
+
+    def list_notes_lazy(limit : Int32, offset : Int32) : {Int64, Array(NoteResource)}
+      @mutex.synchronize do
+        total = @stmt_count_notes.scalar.as(Int64)
+        notes = Array(NoteResource).new(limit)
+
+        @stmt_list_lazy.query(limit, offset) do |rows|
+          rows.each do
+            note_id = rows.read(Int32)
+            title = rows.read(String)
+            body = rows.read(String)
+            status = rows.read(String)
+            author_id = rows.read(Int32)
+            created_at = rows.read(String)
+            notes << NoteResource.new(note_id, title, body, status, created_at, JSONAPI.ref("authors", author_id))
+          end
+        end
+
+        {total, notes}
+      end
+    end
+
+    def create_note_for_author(
+      author_id : Int32,
+      title : String,
+      body : String,
+      status : String,
+      created_at : String,
+    ) : NoteResource?
+      @mutex.synchronize do
+        author = find_author_locked(author_id)
+        return if author.nil?
+
+        result = @stmt_insert_note.exec(title, body, status, author_id, created_at)
+        NoteResource.new(
+          result.last_insert_id.to_i32,
+          title,
+          body,
+          status,
+          created_at,
+          author,
+        )
+      end
+    end
+
+    def close : Nil
+      @mutex.synchronize do
+        @stmt_health.close
+        @stmt_count_notes.close
+        @stmt_list_with_authors.close
+        @stmt_list_lazy.close
+        @stmt_find_author.close
+        @stmt_insert_note.close
+        @conn.release
+        @db.close
+      end
+    end
+
+    private def find_author_locked(author_id : Int32) : AuthorResource?
+      @stmt_find_author.query(author_id) do |rows|
+        return unless rows.move_next
+
+        AuthorResource.new(
+          rows.read(Int32),
+          rows.read(String),
+          rows.read(String),
+        )
+      end
+    end
+  end
+
   class HealthHandler
     include HTTP::Handler
 
-    def initialize(@db : DB::Database)
+    def initialize(@store : SQLiteBenchStore)
     end
 
     def call(context : HTTP::Server::Context) : Nil
@@ -100,7 +243,7 @@ module Bench
         return
       end
 
-      ok = @db.scalar("SELECT 1").as(Int64) == 1
+      ok = @store.healthy?
       context.response.content_type = "application/json"
       if ok
         context.response.status = HTTP::Status::OK
@@ -124,7 +267,7 @@ module Bench
     ALLOWED_SORTS    = ["id", "title", "created_at"]
     ALLOWED_FILTERS  = ["status"]
 
-    def initialize(@db : DB::Database)
+    def initialize(@store : SQLiteBenchStore)
     end
 
     def call(context : HTTP::Server::Context) : Nil
@@ -163,14 +306,12 @@ module Bench
       page = Math.max(1, query.page_number || 1)
       per_page = (query.page_size || 20).clamp(1, 50)
       offset = (page - 1) * per_page
-      include_author = query.include?("author")
 
-      total = @db.scalar("SELECT COUNT(*) FROM notes").as(Int64)
-      resources = if include_author
-                    fetch_notes_with_authors(per_page, offset)
-                  else
-                    fetch_notes_lazy(per_page, offset)
-                  end
+      total, resources = if query.include?("author")
+                           @store.list_notes_with_authors(per_page, offset)
+                         else
+                           @store.list_notes_lazy(per_page, offset)
+                         end
 
       links = JSONAPI::PaginationLinks.build(
         "/api/notes",
@@ -182,54 +323,6 @@ module Bench
       meta = {"total" => JSON::Any.new(total)}
 
       JSONAPI.render(context, resources, query: query, links: links, meta: meta)
-    end
-
-    private def fetch_notes_with_authors(limit : Int32, offset : Int32) : Array(NoteResource)
-      authors_cache = Hash(Int32, AuthorResource).new(initial_capacity: 16)
-      notes = Array(NoteResource).new(limit)
-      sql = "SELECT n.id, n.title, n.body, n.status, n.author_id, n.created_at, a.name, a.role " \
-            "FROM notes n INNER JOIN authors a ON a.id = n.author_id " \
-            "ORDER BY n.id ASC LIMIT ? OFFSET ?"
-
-      @db.query(sql, limit, offset) do |rows|
-        rows.each do
-          note_id = rows.read(Int32)
-          title = rows.read(String)
-          body = rows.read(String)
-          status = rows.read(String)
-          author_id = rows.read(Int32)
-          created_at = rows.read(String)
-          author_name = rows.read(String)
-          author_role = rows.read(String)
-
-          author = authors_cache[author_id]? || begin
-            created = AuthorResource.new(author_id, author_name, author_role)
-            authors_cache[author_id] = created
-            created
-          end
-          notes << NoteResource.new(note_id, title, body, status, created_at, author)
-        end
-      end
-      notes
-    end
-
-    private def fetch_notes_lazy(limit : Int32, offset : Int32) : Array(NoteResource)
-      notes = Array(NoteResource).new(limit)
-      sql = "SELECT id, title, body, status, author_id, created_at " \
-            "FROM notes ORDER BY id ASC LIMIT ? OFFSET ?"
-
-      @db.query(sql, limit, offset) do |rows|
-        rows.each do
-          note_id = rows.read(Int32)
-          title = rows.read(String)
-          body = rows.read(String)
-          status = rows.read(String)
-          author_id = rows.read(Int32)
-          created_at = rows.read(String)
-          notes << NoteResource.new(note_id, title, body, status, created_at, JSONAPI.ref("authors", author_id))
-        end
-      end
-      notes
     end
 
     private def create_note(context : HTTP::Server::Context) : Nil
@@ -253,46 +346,24 @@ module Bench
       end
 
       author_id = input.relationship_id("author").try(&.to_i32?)
-      author_record = author_id.try { |id| find_author(id) }
-      if author_record.nil?
+      if author_id.nil? || author_id <= 0
         errors << validation_error("/data/relationships/author/data", "invalid_author", "Author must reference an existing author")
       end
 
-      if !errors.empty? || author_record.nil?
+      if !errors.empty? || author_id.nil?
         JSONAPI.render_errors(context, errors, HTTP::Status::UNPROCESSABLE_ENTITY)
         return
       end
 
-      author = author_record
       created_at = Time.utc.to_rfc3339
-      result = @db.exec(
-        "INSERT INTO notes (title, body, status, author_id, created_at) VALUES (?, ?, ?, ?, ?)",
-        title,
-        body,
-        status,
-        author.id,
-        created_at,
-      )
-      record = NoteRecord.new(
-        id: result.last_insert_id.to_i32,
-        title: title,
-        body: body,
-        status: status,
-        author_id: author.id,
-        created_at: created_at,
-      )
-      resource = NoteResource.new(record, AuthorResource.new(author))
-      JSONAPI.render(context, resource, status: HTTP::Status::CREATED, includes: ALLOWED_INCLUDES)
-    end
-
-    private def find_author(id : Int32) : AuthorRecord?
-      @db.query_one?("SELECT id, name, role FROM authors WHERE id = ? LIMIT 1", id) do |row|
-        AuthorRecord.new(
-          id: row.read(Int32),
-          name: row.read(String),
-          role: row.read(String),
-        )
+      resource = @store.create_note_for_author(author_id, title, body, status, created_at)
+      if resource.nil?
+        errors << validation_error("/data/relationships/author/data", "invalid_author", "Author must reference an existing author")
+        JSONAPI.render_errors(context, errors, HTTP::Status::UNPROCESSABLE_ENTITY)
+        return
       end
+
+      JSONAPI.render(context, resource, status: HTTP::Status::CREATED, includes: ALLOWED_INCLUDES)
     end
 
     private def validation_error(pointer : String, code : String, detail : String) : JSONAPI::ErrorObject
@@ -312,19 +383,15 @@ port = (ENV["PORT"]? || "4001").to_i32
 db_path = ENV["DB_PATH"]? || File.expand_path("../../data/bench-crystal.db", __DIR__)
 public_build_dir = ENV["PUBLIC_BUILD_DIR"]? || File.expand_path("../../fixtures/public/build", __DIR__)
 
-db = DB.open("sqlite3://#{db_path}?initial_pool_size=1&max_pool_size=1")
-db.exec("PRAGMA foreign_keys = ON")
-db.exec("PRAGMA journal_mode = WAL")
-db.exec("PRAGMA synchronous = NORMAL")
-db.exec("PRAGMA busy_timeout = 5000")
+store = Bench::SQLiteBenchStore.new(db_path)
 
 handlers = [
   HTTPSecurity.headers(&.csp=(HTTPSecurity::CSP.strict)),
   HTTPSecurity.csrf,
-  Bench::HealthHandler.new(db),
+  Bench::HealthHandler.new(store),
   StaticAssets.handler(public_dir: public_build_dir, url_prefix: "/build"),
   JSONAPI::MediaTypeHandler.new(prefix: "/api"),
-  Bench::BenchAPIHandler.new(db),
+  Bench::BenchAPIHandler.new(store),
 ] of HTTP::Handler
 
 server = HTTP::Server.new(handlers)
@@ -338,5 +405,5 @@ begin
   STDOUT.flush
   server.listen
 ensure
-  db.close
+  store.close
 end
