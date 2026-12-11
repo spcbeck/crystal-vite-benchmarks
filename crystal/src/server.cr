@@ -24,43 +24,66 @@ module Bench
     getter status : String = "draft"
   end
 
-  class AuthorResource
+  struct AuthorResource
     include JSONAPI::Resource
 
     jsonapi_type "authors"
     jsonapi_attributes :name, :role
 
-    getter id : Int32
+    getter id : String
     getter name : String
     getter role : String
 
+    def initialize(id : Int32, @name : String, @role : String)
+      @id = id.to_s
+    end
+
     def initialize(record : AuthorRecord)
-      @id = record.id
+      @id = record.id.to_s
       @name = record.name
       @role = record.role
     end
+
+    def jsonapi_id : String
+      @id
+    end
   end
 
-  class NoteResource
+  struct NoteResource
     include JSONAPI::Resource
 
     jsonapi_type "notes"
     jsonapi_attributes :title, :body, :status, :created_at
     jsonapi_has_one :author
 
-    getter id : Int32
+    getter id : String
     getter title : String
     getter body : String
     getter status : String
     getter created_at : String
     getter author : AuthorResource | JSONAPI::ResourceRef
 
+    def initialize(
+      id : Int32,
+      @title : String,
+      @body : String,
+      @status : String,
+      @created_at : String,
+      @author : AuthorResource | JSONAPI::ResourceRef,
+    )
+      @id = id.to_s
+    end
+
     def initialize(record : NoteRecord, @author : AuthorResource | JSONAPI::ResourceRef)
-      @id = record.id
+      @id = record.id.to_s
       @title = record.title
       @body = record.body
       @status = record.status
       @created_at = record.created_at
+    end
+
+    def jsonapi_id : String
+      @id
     end
   end
 
@@ -162,46 +185,51 @@ module Bench
     end
 
     private def fetch_notes_with_authors(limit : Int32, offset : Int32) : Array(NoteResource)
-      authors_cache = Hash(Int32, AuthorResource).new
+      authors_cache = Hash(Int32, AuthorResource).new(initial_capacity: 16)
+      notes = Array(NoteResource).new(limit)
       sql = "SELECT n.id, n.title, n.body, n.status, n.author_id, n.created_at, a.name, a.role " \
             "FROM notes n INNER JOIN authors a ON a.id = n.author_id " \
             "ORDER BY n.id ASC LIMIT ? OFFSET ?"
 
-      @db.query_all(sql, limit, offset) do |row|
-        note = NoteRecord.new(
-          id: row.read(Int32),
-          title: row.read(String),
-          body: row.read(String),
-          status: row.read(String),
-          author_id: row.read(Int32),
-          created_at: row.read(String),
-        )
-        author_name = row.read(String)
-        author_role = row.read(String)
-        author = authors_cache[note.author_id]? || begin
-          created = AuthorResource.new(AuthorRecord.new(note.author_id, author_name, author_role))
-          authors_cache[note.author_id] = created
-          created
+      @db.query(sql, limit, offset) do |rows|
+        rows.each do
+          note_id = rows.read(Int32)
+          title = rows.read(String)
+          body = rows.read(String)
+          status = rows.read(String)
+          author_id = rows.read(Int32)
+          created_at = rows.read(String)
+          author_name = rows.read(String)
+          author_role = rows.read(String)
+
+          author = authors_cache[author_id]? || begin
+            created = AuthorResource.new(author_id, author_name, author_role)
+            authors_cache[author_id] = created
+            created
+          end
+          notes << NoteResource.new(note_id, title, body, status, created_at, author)
         end
-        NoteResource.new(note, author)
       end
+      notes
     end
 
     private def fetch_notes_lazy(limit : Int32, offset : Int32) : Array(NoteResource)
+      notes = Array(NoteResource).new(limit)
       sql = "SELECT id, title, body, status, author_id, created_at " \
             "FROM notes ORDER BY id ASC LIMIT ? OFFSET ?"
 
-      @db.query_all(sql, limit, offset) do |row|
-        note = NoteRecord.new(
-          id: row.read(Int32),
-          title: row.read(String),
-          body: row.read(String),
-          status: row.read(String),
-          author_id: row.read(Int32),
-          created_at: row.read(String),
-        )
-        NoteResource.new(note, JSONAPI.ref("authors", note.author_id))
+      @db.query(sql, limit, offset) do |rows|
+        rows.each do
+          note_id = rows.read(Int32)
+          title = rows.read(String)
+          body = rows.read(String)
+          status = rows.read(String)
+          author_id = rows.read(Int32)
+          created_at = rows.read(String)
+          notes << NoteResource.new(note_id, title, body, status, created_at, JSONAPI.ref("authors", author_id))
+        end
       end
+      notes
     end
 
     private def create_note(context : HTTP::Server::Context) : Nil

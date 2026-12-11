@@ -10,7 +10,7 @@ shards:
 
   jsonapi:
     git: https://github.com/spcbeck/jsonapi-crystal.git
-    version: 0.3.1
+    version: 0.3.2
 
   sqlite3:
     git: https://github.com/crystal-lang/crystal-sqlite3.git

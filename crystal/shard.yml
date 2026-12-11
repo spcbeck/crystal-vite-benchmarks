@@ -21,7 +21,7 @@ dependencies:
     version: ~> 0.1.2
   jsonapi:
     github: spcbeck/jsonapi-crystal
-    version: ~> 0.3.1
+    version: ~> 0.3.2
   sqlite3:
     github: crystal-lang/crystal-sqlite3
     version: ~> 0.24.0
