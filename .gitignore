@@ -1,0 +1,16 @@
+bin/
+crystal/bin/
+crystal/lib/
+data/
+node_modules/
+python/.venv/
+python/__pycache__/
+*.pyc
+*.db-wal
+*.db-shm
+fixtures/seed.db
+fixtures/seed.db-wal
+fixtures/seed.db-shm
+fixtures/public/build/assets/app-bench.js
+fixtures/public/build/assets/app-bench.js.br
+results/*.tmp

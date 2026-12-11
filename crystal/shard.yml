@@ -1,0 +1,27 @@
+name: crystal_bench
+version: 0.1.0
+
+authors:
+  - Sean Beck <spbeck@gmail.com>
+
+targets:
+  server:
+    main: src/server.cr
+
+crystal: ">= 1.16.0, < 2.0.0"
+
+license: MIT
+
+dependencies:
+  http_security:
+    github: spcbeck/http-security
+    version: ~> 0.1.1
+  static_assets:
+    github: spcbeck/static-assets
+    version: ~> 0.1.2
+  jsonapi:
+    github: spcbeck/jsonapi-crystal
+    version: ~> 0.3.1
+  sqlite3:
+    github: crystal-lang/crystal-sqlite3
+    version: ~> 0.24.0

@@ -1,0 +1,22 @@
+version: 2.0
+shards:
+  db:
+    git: https://github.com/crystal-lang/crystal-db.git
+    version: 0.15.0
+
+  http_security:
+    git: https://github.com/spcbeck/http-security.git
+    version: 0.1.1
+
+  jsonapi:
+    git: https://github.com/spcbeck/jsonapi-crystal.git
+    version: 0.3.1
+
+  sqlite3:
+    git: https://github.com/crystal-lang/crystal-sqlite3.git
+    version: 0.24.0
+
+  static_assets:
+    git: https://github.com/spcbeck/static-assets.git
+    version: 0.1.2
+

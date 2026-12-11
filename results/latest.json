@@ -1,0 +1,219 @@
+{
+  "generated_at": "2026-12-11T03:05:38Z",
+  "cpu": "Apple M5",
+  "cpu_cores": 10,
+  "memory_gb": 24.0,
+  "os": "macOS 26.6.2",
+  "concurrency": 32,
+  "warmup_s": 2,
+  "duration_s": 5,
+  "targets": [
+    {
+      "id": "crystal",
+      "label": "Crystal",
+      "runtime_version": "Crystal 1.22.3 (2026-11-13)",
+      "cold_start_ms": 294.7,
+      "rss_mb": 26.2,
+      "scenarios": [
+        {
+          "scenario_id": "healthz",
+          "scenario_label": "GET /healthz (Security + SQLite SELECT 1)",
+          "requests": 108253,
+          "errors": 0,
+          "elapsed_s": 5.01,
+          "req_per_sec": 21608.8,
+          "p50_ms": 0.818,
+          "p95_ms": 4.89,
+          "p99_ms": 8.133,
+          "mb_per_sec": 0.31
+        },
+        {
+          "scenario_id": "notes_compound",
+          "scenario_label": "GET /api/notes?include=author&page[size]=20",
+          "requests": 19263,
+          "errors": 0,
+          "elapsed_s": 5.006,
+          "req_per_sec": 3848.3,
+          "p50_ms": 7.007,
+          "p95_ms": 17.141,
+          "p99_ms": 35.59,
+          "mb_per_sec": 27.83
+        },
+        {
+          "scenario_id": "notes_sparse",
+          "scenario_label": "GET /api/notes?fields[notes]=title,status,author&page[size]=20",
+          "requests": 58730,
+          "errors": 0,
+          "elapsed_s": 5.002,
+          "req_per_sec": 11742.4,
+          "p50_ms": 2.333,
+          "p95_ms": 5.493,
+          "p99_ms": 8.011,
+          "mb_per_sec": 40.14
+        },
+        {
+          "scenario_id": "static_brotli",
+          "scenario_label": "GET /build/assets/app-bench.js (Brotli static)",
+          "requests": 41577,
+          "errors": 0,
+          "elapsed_s": 5.003,
+          "req_per_sec": 8311.2,
+          "p50_ms": 2.947,
+          "p95_ms": 7.055,
+          "p99_ms": 13.843,
+          "mb_per_sec": 8.94
+        },
+        {
+          "scenario_id": "notes_create",
+          "scenario_label": "POST /api/notes (JSON:API write + SQLite INSERT)",
+          "requests": 39993,
+          "errors": 0,
+          "elapsed_s": 5.003,
+          "req_per_sec": 7993.1,
+          "p50_ms": 3.458,
+          "p95_ms": 7.482,
+          "p99_ms": 9.817,
+          "mb_per_sec": 2.96
+        }
+      ]
+    },
+    {
+      "id": "node",
+      "label": "Node.js",
+      "runtime_version": "Node.js v26.8.1",
+      "cold_start_ms": 262.7,
+      "rss_mb": 130.5,
+      "scenarios": [
+        {
+          "scenario_id": "healthz",
+          "scenario_label": "GET /healthz (Security + SQLite SELECT 1)",
+          "requests": 41091,
+          "errors": 0,
+          "elapsed_s": 5.006,
+          "req_per_sec": 8207.8,
+          "p50_ms": 1.577,
+          "p95_ms": 8.42,
+          "p99_ms": 58.553,
+          "mb_per_sec": 0.12
+        },
+        {
+          "scenario_id": "notes_compound",
+          "scenario_label": "GET /api/notes?include=author&page[size]=20",
+          "requests": 15127,
+          "errors": 0,
+          "elapsed_s": 5.024,
+          "req_per_sec": 3011.1,
+          "p50_ms": 8.071,
+          "p95_ms": 20.892,
+          "p99_ms": 101.757,
+          "mb_per_sec": 21.78
+        },
+        {
+          "scenario_id": "notes_sparse",
+          "scenario_label": "GET /api/notes?fields[notes]=title,status,author&page[size]=20",
+          "requests": 10242,
+          "errors": 0,
+          "elapsed_s": 5.008,
+          "req_per_sec": 2045.2,
+          "p50_ms": 9.559,
+          "p95_ms": 45.39,
+          "p99_ms": 127.531,
+          "mb_per_sec": 6.99
+        },
+        {
+          "scenario_id": "static_brotli",
+          "scenario_label": "GET /build/assets/app-bench.js (Brotli static)",
+          "requests": 8591,
+          "errors": 0,
+          "elapsed_s": 5.019,
+          "req_per_sec": 1711.6,
+          "p50_ms": 10.904,
+          "p95_ms": 59.313,
+          "p99_ms": 184.336,
+          "mb_per_sec": 1.84
+        },
+        {
+          "scenario_id": "notes_create",
+          "scenario_label": "POST /api/notes (JSON:API write + SQLite INSERT)",
+          "requests": 13378,
+          "errors": 0,
+          "elapsed_s": 5.003,
+          "req_per_sec": 2673.8,
+          "p50_ms": 4.053,
+          "p95_ms": 67.964,
+          "p99_ms": 142.949,
+          "mb_per_sec": 0.99
+        }
+      ]
+    },
+    {
+      "id": "python",
+      "label": "Python FastAPI",
+      "runtime_version": "Python 3.13.18",
+      "cold_start_ms": 1465.3,
+      "rss_mb": 59.0,
+      "scenarios": [
+        {
+          "scenario_id": "healthz",
+          "scenario_label": "GET /healthz (Security + SQLite SELECT 1)",
+          "requests": 4266,
+          "errors": 0,
+          "elapsed_s": 5.021,
+          "req_per_sec": 849.6,
+          "p50_ms": 22.421,
+          "p95_ms": 123.273,
+          "p99_ms": 198.715,
+          "mb_per_sec": 0.01
+        },
+        {
+          "scenario_id": "notes_compound",
+          "scenario_label": "GET /api/notes?include=author&page[size]=20",
+          "requests": 2994,
+          "errors": 0,
+          "elapsed_s": 5.02,
+          "req_per_sec": 596.4,
+          "p50_ms": 45.916,
+          "p95_ms": 108.073,
+          "p99_ms": 196.344,
+          "mb_per_sec": 4.31
+        },
+        {
+          "scenario_id": "notes_sparse",
+          "scenario_label": "GET /api/notes?fields[notes]=title,status,author&page[size]=20",
+          "requests": 2152,
+          "errors": 0,
+          "elapsed_s": 5.057,
+          "req_per_sec": 425.6,
+          "p50_ms": 40.492,
+          "p95_ms": 196.012,
+          "p99_ms": 246.19,
+          "mb_per_sec": 1.45
+        },
+        {
+          "scenario_id": "static_brotli",
+          "scenario_label": "GET /build/assets/app-bench.js (Brotli static)",
+          "requests": 2920,
+          "errors": 0,
+          "elapsed_s": 5.018,
+          "req_per_sec": 581.8,
+          "p50_ms": 46.153,
+          "p95_ms": 125.366,
+          "p99_ms": 187.172,
+          "mb_per_sec": 0.63
+        },
+        {
+          "scenario_id": "notes_create",
+          "scenario_label": "POST /api/notes (JSON:API write + SQLite INSERT)",
+          "requests": 4255,
+          "errors": 0,
+          "elapsed_s": 5.011,
+          "req_per_sec": 849.1,
+          "p50_ms": 24.889,
+          "p95_ms": 95.185,
+          "p99_ms": 156.654,
+          "mb_per_sec": 0.31
+        }
+      ]
+    }
+  ]
+}
